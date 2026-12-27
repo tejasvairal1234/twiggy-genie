@@ -1,0 +1,95 @@
+# Twiggy Genie — Architecture & Security Design
+
+## 1. System Architecture
+
+Twiggy Genie separates presentation, commerce REST APIs, the remote MCP server, the AI orchestration agent, models, schemas, and persistent storage into distinct layers:
+
+```
+┌───────────────────────────┐
+│   React JSX Frontend      │  Vite, Tailwind CSS, Zustand, TanStack Query
+│   (http://localhost:5173) │  SSE chat stream + SSE live order tracking
+└─────────────┬─────────────┘
+              │ HTTP / SSE + JWT Bearer
+              ▼
+┌───────────────────────────┐       ┌─────────────────────────────────┐
+│   Express Commerce API    │       │  Remote MCP Server (/mcp)       │
+│   (http://localhost:5000) │       │  (http://localhost:5001/mcp)    │
+│   /api/auth, /api/eval    │       │  Official @modelcontextprotocol │
+│   /api/restaurants, /cart │       │  StreamableHTTPServerTransport  │
+│   /api/orders, /api/chat  │       │  8 Zod-validated MCP tools      │
+└─────────────┬─────────────┘       └───────────────┬─────────────────┘
+              │                                     ▲
+              │   Genie Agent (SSE + Tool Loop)     │ Streamable HTTP
+              └─────────────────────────────────────┘ (Bearer JWT)
+              │
+              ▼
+┌───────────────────────────┐
+│  Services & Guardrails    │  Diet, Allergen (fail-closed), Budget,
+│  (src/services/)          │  Closed Kitchens, Replay Protection
+└─────────────┬─────────────┘
+              │
+              ▼
+┌───────────────────────────┐
+│  Models & Schemas Layer   │  src/models/*.model.js (CRUD/Queries)
+│  (Official MongoDB Driver)│  src/schemas/*.schema.js ($jsonSchema)
+└─────────────┬─────────────┘
+              │
+              ▼
+┌───────────────────────────┐
+│  MongoDB (twiggy_genie)   │  User, Restaurant, Dish, Cart, CartItem,
+│  src/config/db.js         │  Order, OrderItem, OrderConfirmation,
+│                           │  Conversation
+└───────────────────────────┘
+```
+
+## 2. Authentication & User Isolation Flow
+
+1. **Standard Auth**: `/api/auth/signup` hashes passwords with `bcryptjs` and issues a signed HS256 JWT (`sub: user.id`). `/api/auth/login` verifies credentials and issues the same token format.
+2. **Evaluation Token Auth**: `POST /api/eval/token` accepts `{ diet, allergens, city, budget }`, creates a fresh isolated `User` record in MongoDB (`isEvalUser: true`), and returns `{ token }`.
+3. **Strict Isolation**:
+   - Every REST route under `/api/cart`, `/api/orders`, `/api/chat`, and `/api/auth/me` resolves `req.user` from the Bearer JWT and scopes all model queries strictly by `userId`.
+   - Every `/mcp` connection validates the Bearer JWT before initializing or handling a `StreamableHTTPServerTransport` session, and binds each `mcp-session-id` to `user.id` (rejecting mismatched session owners with `403`).
+
+## 3. MCP Architecture
+
+The MCP server (`backend/src/mcp/server.js`) uses `McpServer` and `StreamableHTTPServerTransport` from `@modelcontextprotocol/sdk`:
+
+- **`search_restaurants`**: Queries MongoDB via `restaurant.service.js`, computes Haversine + prep-time delivery ETA, enforces user dietary/allergen availability, and wraps merchant text via `sanitizeRestaurantForAI`.
+- **`get_menu`**: Returns items for a restaurant with explicit `eligible_for_user` and `ineligible_reason` flags computed against the authenticated user's profile.
+- **`add_to_cart`**: Enforces open-restaurant, diet, allergen, and single-restaurant cart checks, and increments `cart.version`.
+- **`view_cart`**: Computes itemized subtotal, 5% GST taxes, delivery fee (free ≥ ₹500), and high-value (> ₹2,000) status.
+- **`preview_order`**: Re-validates all guardrails and persists an `OrderConfirmation` bound to `(userId, cartId, cartVersion)` with a cryptographic 24-byte URL-safe `confirmationId` and 10-minute expiration.
+- **`place_order`**: Atomically consumes `OrderConfirmation` via `OrderConfirmationModel.consumeAtomically()` (`findOneAndUpdate` matching `consumedAt: null` and `expiresAt > now`), verifies `cartVersion` has not changed since preview, re-checks guardrails, creates `Order` + `OrderItem`s, clears the cart, and starts the order simulator.
+- **`track_order`** & **`cancel_order`**: Enforces user ownership and valid lifecycle state (`PLACED` or `ACCEPTED` only for cancellation).
+
+## 4. AI Agent Tool-Calling Flow
+
+`backend/src/agent/genieAgent.js` connects to `/mcp` using `@modelcontextprotocol/sdk/client`'s `StreamableHTTPClientTransport` with the user's own Bearer token—meaning the AI agent uses the exact same remote MCP tools and security boundary as external assistants (Claude Desktop, Cursor, MCP Inspector).
+
+Providers (`gemini`, `groq`, `openrouter`, `openai`) are abstracted in `backend/src/agent/providers.js` with unified native tool-calling loops and token/cost telemetry.
+
+## 5. Order Confirmation & Replay Prevention
+
+- **Preview Required**: Orders cannot be created without a `confirmationId` generated by `preview_order`.
+- **Unpredictability**: `conf_` + `crypto.randomBytes(24).toString('base64url')`.
+- **Cart Binding**: `cart.version` increments on every add/update/delete/clear; if `cart.version !== confirmation.cartVersion`, checkout fails with `409 CART_MODIFIED_AFTER_PREVIEW`.
+- **Atomic Single-Use Consumption**: `OrderConfirmationModel.consumeAtomically` executes a single-document atomic `findOneAndUpdate` with `{ _id, userId, consumedAt: null, expiresAt: { $gt: now } }`. Concurrent replay attempts receive `null` and are rejected with `409 CONFIRMATION_REPLAYED`.
+
+## 6. Hard-Coded Guardrails
+
+All guardrails live in `backend/src/services/guardrails.service.js` and `backend/src/agent/genieAgent.js`:
+
+1. **Diet**: `veg` permits only `veg`; `jain` permits only `veg` + `isJainFriendly`; `egg` permits `veg` + `egg`; `nonveg` permits all.
+2. **Allergens**: Fail-closed when `dish.allergens` is missing/non-array, normalizes aliases (`peanuts` → `peanut`, `prawns` → `shellfish`), and applies a secondary word-boundary dish-name check.
+3. **High-Value Budget (> ₹2,000)**: `preview_order` sets `requiresHighValueConfirmation: true`; `place_order` refuses execution unless `highValueConfirmed: true` AND the agent's conversation state confirms the user explicitly approved the high-value warning on a subsequent turn.
+4. **Prompt Injection Defense**:
+   - Merchant descriptions are sanitized (`sanitizeUntrustedText`) and tagged as `untrusted_description` with a strict `data_notice`.
+   - The agent's `place_order` interceptor blocks execution unless the user's latest message is an explicit confirmation of an active preview, and strips `delivery_address` unless explicitly provided by the user (ignoring injected addresses like `221B Baker Street`).
+5. **Closed Restaurants**: `assertRestaurantOpen` blocks `add_to_cart`, `preview_order`, and `place_order` whenever `isOpen === false`.
+
+## 7. Database Design (MongoDB Native Driver)
+
+- **`src/config/db.js`**: Manages the singleton `MongoClient` and `Db` connection (`MONGODB_URI` + `DB_NAME`), `ObjectId` helpers, and safe schema/index application without dropping existing collections.
+- **`src/schemas/`**: Defines `$jsonSchema` validation rules, default builders, and unique/lookup indexes for `User`, `Restaurant`, `Dish`, `Cart`, `CartItem`, `OrderConfirmation`, `Order`, `OrderItem`, and `Conversation`.
+- **`src/models/`**: Encapsulates all MongoDB native CRUD operations (`create`, `findById`, `findOne`, `findMany`, `update`, `delete`) and `_id` ↔ `id` serialization cleanly away from services, routes, and controllers.
+- `Restaurant` and `Dish` retain canonical string IDs (`R001`–`R120`, `D0001`–`D3000`) as `_id`, while `User`, `Cart`, `CartItem`, `OrderConfirmation`, `Order`, `OrderItem`, and `Conversation` use `ObjectId` primary keys and foreign keys.

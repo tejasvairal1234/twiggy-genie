@@ -1,0 +1,33 @@
+{
+  "name": "twiggy-genie-backend",
+  "version": "1.0.0",
+  "description": "Twiggy Genie AI-powered food ordering backend, REST API, MCP server, and Genie agent",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "start:api": "node src/startApi.js",
+    "start:mcp": "node src/startMcp.js",
+    "db:local": "node src/scripts/startMongo.js",
+    "seed": "node src/scripts/seed.js",
+    "eval": "node src/scripts/eval.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "csv-parse": "^5.6.0",
+    "dotenv": "^16.5.0",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongodb": "^6.15.0",
+    "morgan": "^1.10.0",
+    "openai": "^4.96.0",
+    "zod": "^3.24.2"
+  }
+}
