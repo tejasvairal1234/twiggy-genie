@@ -17,6 +17,13 @@ function getState() {
   return globalForMongo.__twiggyMongo;
 }
 
+function normalizeMongoUri(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
+  return cleaned || 'mongodb://127.0.0.1:27017';
+}
+
 export function redactMongoUri(uri) {
   try {
     const parsed = new URL(uri);
@@ -49,15 +56,20 @@ export async function connectDB({ applySchemas = true } = {}) {
   const state = getState();
   if (state.db) {
     if (applySchemas && !state.schemasApplied) {
-      await applySchemasAndIndexes(state.db);
-      state.schemasApplied = true;
+      try {
+        await applySchemasAndIndexes(state.db);
+        state.schemasApplied = true;
+      } catch (schemaErr) {
+        console.warn('MongoDB schema/index notice:', schemaErr.message);
+      }
     }
     return state.db;
   }
 
   if (!state.connectPromise) {
     state.connectPromise = (async () => {
-      const client = new MongoClient(env.MONGODB_URI || 'mongodb://127.0.0.1:27017', {
+      const mongoUri = normalizeMongoUri(env.MONGODB_URI);
+      const client = new MongoClient(mongoUri, {
         maxPoolSize: 20,
         serverSelectionTimeoutMS: 10000,
         connectTimeoutMS: 10000,
@@ -71,8 +83,12 @@ export async function connectDB({ applySchemas = true } = {}) {
         state.db = client.db(env.DB_NAME);
 
         if (applySchemas) {
-          await applySchemasAndIndexes(state.db);
-          state.schemasApplied = true;
+          try {
+            await applySchemasAndIndexes(state.db);
+            state.schemasApplied = true;
+          } catch (schemaErr) {
+            console.warn('MongoDB schema/index notice:', schemaErr.message);
+          }
         }
 
         console.log(`Connected to MongoDB (${env.DB_NAME}) via native driver.`);
@@ -84,7 +100,7 @@ export async function connectDB({ applySchemas = true } = {}) {
         state.connectPromise = null;
 
         console.error(
-          `[MongoDB Connection Error] Could not connect to ${redactMongoUri(env.MONGODB_URI || 'mongodb://127.0.0.1:27017')} (db: ${env.DB_NAME}): ${err.message}`
+          `[MongoDB Connection Error] Could not connect to ${redactMongoUri(mongoUri)} (db: ${env.DB_NAME}): ${err.message}`
         );
         throw new AppError(
           503,

@@ -3,8 +3,12 @@ import { connectDB } from './config/db.js';
 import { env } from './config/env.js';
 import { seedTwiggyGenieDataset } from './services/seed.service.js';
 
-await connectDB();
-await seedTwiggyGenieDataset();
+try {
+  await connectDB();
+  await seedTwiggyGenieDataset();
+} catch (err) {
+  console.warn(`[Startup] Database initialization deferred (${err.message}).`);
+}
 
 const app = createApiApp();
 app.listen(env.PORT, () => {

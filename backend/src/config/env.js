@@ -48,15 +48,21 @@ if (isProd && (!raw.JWT_SECRET || raw.JWT_SECRET.length < 16 || raw.JWT_SECRET.i
   process.exit(1);
 }
 
+const cleanString = (v) =>
+  String(v || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
+
 const resolvedPort = raw.PORT || raw.API_PORT;
 
 export const env = {
   ...raw,
   PORT: resolvedPort,
   API_PORT: resolvedPort,
-  MONGODB_URI: raw.MONGODB_URI || 'mongodb://127.0.0.1:27017',
-  JWT_SECRET: raw.JWT_SECRET || 'twiggy-genie-dev-jwt-secret-local-only',
-  FRONTEND_URL: raw.FRONTEND_URL || (isProd ? '' : 'http://localhost:5173'),
-  BACKEND_URL: raw.BACKEND_URL || `http://127.0.0.1:${resolvedPort}`,
-  MCP_SERVER_URL: raw.MCP_SERVER_URL || `http://127.0.0.1:${resolvedPort}/mcp`,
+  MONGODB_URI: cleanString(raw.MONGODB_URI) || 'mongodb://127.0.0.1:27017',
+  JWT_SECRET: cleanString(raw.JWT_SECRET) || 'twiggy-genie-dev-jwt-secret-local-only',
+  AI_MODEL: cleanString(raw.AI_MODEL) || 'gemini-2.5-flash',
+  FRONTEND_URL: cleanString(raw.FRONTEND_URL) || (isProd ? '' : 'http://localhost:5173'),
+  BACKEND_URL: cleanString(raw.BACKEND_URL) || `http://127.0.0.1:${resolvedPort}`,
+  MCP_SERVER_URL: cleanString(raw.MCP_SERVER_URL) || `http://127.0.0.1:${resolvedPort}/mcp`,
 };

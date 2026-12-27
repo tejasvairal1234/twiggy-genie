@@ -52,6 +52,13 @@ export const COLLECTION_DEFINITIONS = [
   },
 ];
 
+function sameIndexKey(a, b) {
+  const keysA = Object.entries(a || {});
+  const keysB = Object.entries(b || {});
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(([k, v], i) => keysB[i][0] === k && keysB[i][1] === v);
+}
+
 export async function applySchemasAndIndexes(db) {
   const existingCollections = await db.listCollections({}, { nameOnly: true }).toArray();
   const existingNames = new Set(existingCollections.map((c) => c.name));
@@ -74,14 +81,32 @@ export async function applySchemasAndIndexes(db) {
           validationAction: 'error',
         });
       } catch (err) {
-        // Non-fatal if user lacks collMod privilege on managed MongoDB
         console.warn(`Schema collMod notice for ${def.name}:`, err.message);
       }
     }
 
     const col = db.collection(def.name);
+    let existingIndexes = [];
+    try {
+      existingIndexes = await col.indexes();
+    } catch {
+      existingIndexes = [];
+    }
+
     for (const idx of def.indexes) {
-      await col.createIndex(idx.key, idx.options);
+      const alreadyExists = existingIndexes.some((ex) => sameIndexKey(ex.key, idx.key));
+      if (alreadyExists) continue;
+
+      try {
+        await col.createIndex(idx.key, idx.options);
+      } catch (err) {
+        // Ignore index name/options conflicts if an equivalent index already exists
+        if (err?.code === 85 || err?.code === 86) {
+          console.warn(`Index notice for ${def.name} (${idx.options?.name}):`, err.message);
+        } else {
+          throw err;
+        }
+      }
     }
   }
 }
