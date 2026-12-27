@@ -25,6 +25,7 @@ export const dishIndexes = [
   { key: { restaurantId: 1 }, options: { name: 'idx_dish_restaurantId' } },
   { key: { vegType: 1 }, options: { name: 'idx_dish_vegType' } },
   { key: { isJainFriendly: 1 }, options: { name: 'idx_dish_isJainFriendly' } },
+  { key: { rating: -1, price: 1, _id: 1 }, options: { name: 'idx_dish_rating_price_id' } },
 ];
 
 export function buildDishDefaults(input) {

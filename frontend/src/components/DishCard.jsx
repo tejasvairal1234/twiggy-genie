@@ -1,7 +1,7 @@
-import { motion } from 'framer-motion';
 import { Flame, Leaf, Plus, ShieldAlert, Star } from 'lucide-react';
+import { memo } from 'react';
 
-export function DishCard({ dish, onAddToCart, disabled = false }) {
+export const DishCard = memo(function DishCard({ dish, onAddToCart, disabled = false }) {
   const isEligible = dish.eligibleForUser !== false;
   const vegBadgeColor =
     dish.vegType === 'veg'
@@ -12,12 +12,8 @@ export function DishCard({ dish, onAddToCart, disabled = false }) {
 
   return (
     <div className="perspective-3d">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        whileHover={{ y: -4, rotateX: 1.5, rotateY: -1.5 }}
-        transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-        className={`neu-card group flex flex-col sm:flex-row gap-4 rounded-3xl p-4 transition hover:border-[#FF6B35]/40 hover:shadow-xl ${
+      <div
+        className={`neu-card group flex flex-col sm:flex-row gap-4 rounded-3xl p-4 transition-all duration-200 hover:-translate-y-1 hover:border-[#FF6B35]/40 hover:shadow-xl ${
           !isEligible ? 'opacity-65' : ''
         }`}
       >
@@ -26,6 +22,7 @@ export function DishCard({ dish, onAddToCart, disabled = false }) {
             src={dish.image}
             alt={dish.name}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
           {dish.isJainFriendly && (
@@ -96,19 +93,18 @@ export function DishCard({ dish, onAddToCart, disabled = false }) {
 
           <div className="mt-3 flex items-center justify-between">
             <span className="text-[11px] font-medium text-[#78716C]">{dish.category}</span>
-            <motion.button
+            <button
               type="button"
-              whileTap={{ scale: 0.94 }}
               disabled={disabled || !isEligible}
               onClick={() => onAddToCart(dish)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6B35] px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-[#FF6B35]/20 transition hover:bg-[#EA580C] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6B35] px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-[#FF6B35]/20 transition hover:bg-[#EA580C] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
               {isEligible ? 'Add' : 'Restricted'}
-            </motion.button>
+            </button>
           </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
-}
+});

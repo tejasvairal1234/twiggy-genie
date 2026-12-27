@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -10,6 +11,8 @@ import {
   Send,
   ShoppingBag,
   Sparkles,
+  Star,
+  Store,
   User as UserIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -85,6 +88,7 @@ export function GenieChatPage() {
         user?.allergens?.length ? ` and ${user.allergens.join(', ')} allergy guardrails` : ''
       }. What are you craving today?`,
       toolTraces: [],
+      restaurants: [],
       recommendations: [],
     },
   ]);
@@ -121,7 +125,15 @@ export function GenieChatPage() {
     setMessages((prev) => [
       ...prev,
       { role: 'user', content: text },
-      { role: 'assistant', content: '', toolTraces: [], recommendations: [], preview: null, order: null },
+      {
+        role: 'assistant',
+        content: '',
+        toolTraces: [],
+        restaurants: [],
+        recommendations: [],
+        preview: null,
+        order: null,
+      },
     ]);
 
     try {
@@ -144,6 +156,24 @@ export function GenieChatPage() {
               const copy = [...prev];
               const last = { ...copy[copy.length - 1] };
               last.toolTraces = [...(last.toolTraces || []), data];
+              if (
+                data.tool === 'search_restaurants' &&
+                !data.isError &&
+                Array.isArray(data.result?.restaurants) &&
+                data.result.restaurants.length > 0
+              ) {
+                last.restaurants = data.result.restaurants.slice(0, 6);
+              }
+              copy[copy.length - 1] = last;
+              return copy;
+            });
+          }
+
+          if (eventName === 'restaurants') {
+            setMessages((prev) => {
+              const copy = [...prev];
+              const last = { ...copy[copy.length - 1] };
+              last.restaurants = data.items || [];
               copy[copy.length - 1] = last;
               return copy;
             });
@@ -201,6 +231,7 @@ export function GenieChatPage() {
               const copy = [...prev];
               const last = { ...copy[copy.length - 1] };
               last.content = data.reply || last.content;
+              if (data.restaurants?.length) last.restaurants = data.restaurants;
               if (data.preview) last.preview = data.preview;
               if (data.order) last.order = data.order;
               copy[copy.length - 1] = last;
@@ -314,6 +345,63 @@ export function GenieChatPage() {
                 </div>
 
                 {msg.toolTraces?.length > 0 && <ToolTracePanel traces={msg.toolTraces} />}
+
+                {/* Clickable Restaurant Bars */}
+                {msg.restaurants?.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {msg.restaurants.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => navigate(`/restaurants/${r.id}`)}
+                        className="neu-card w-full rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition hover:border-[#FF6B35]/60 hover:shadow-md cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FF6B35]/12 text-[#FF6B35]">
+                            <Store className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="truncate text-xs font-bold text-[#1C1917] group-hover:text-[#FF6B35] transition">
+                                {r.name}
+                              </p>
+                              <span
+                                className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  r.is_open !== false
+                                    ? 'bg-emerald-500/15 text-emerald-700'
+                                    : 'bg-rose-500/15 text-rose-600'
+                                }`}
+                              >
+                                {r.is_open !== false ? 'Open' : 'Closed'}
+                              </span>
+                            </div>
+                            <p className="truncate text-[11px] text-[#57534E] flex items-center gap-1.5 mt-0.5">
+                              <span>{r.cuisine}</span>
+                              <span>•</span>
+                              <span>{r.city}</span>
+                              <span>•</span>
+                              <span className="inline-flex items-center gap-0.5 font-semibold text-[#1C1917]">
+                                <Star className="h-3 w-3 fill-[#FF6B35] text-[#FF6B35]" />
+                                {Number(r.rating || 4).toFixed(1)}
+                              </span>
+                              {r.delivery_eta_minutes ? (
+                                <>
+                                  <span>•</span>
+                                  <span>{r.delivery_eta_minutes}m</span>
+                                </>
+                              ) : null}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#FF6B35]/12 px-2.5 py-1.5 text-[11px] font-bold text-[#EA580C] group-hover:bg-[#FF6B35] group-hover:text-white transition">
+                          Open
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* Food Recommendation Cards */}
                 {msg.recommendations?.length > 0 && (

@@ -143,8 +143,28 @@ export async function getRestaurantById(restaurantId, user) {
   };
 }
 
+function annotateDishForUser(d, user) {
+  if (!user) {
+    return { ...d, eligibleForUser: true, ineligibleReason: null };
+  }
+  const dietOk = isDishAllowedForDiet(d, user.diet);
+  const allergenCheck = isDishSafeForAllergens(d, user.allergens);
+  let ineligibleReason = null;
+  if (!dietOk) {
+    ineligibleReason = `Not compatible with "${user.diet}" diet (${d.vegType})`;
+  } else if (!allergenCheck.safe) {
+    ineligibleReason = allergenCheck.reason;
+  }
+  return {
+    ...d,
+    eligibleForUser: dietOk && allergenCheck.safe,
+    ineligibleReason,
+  };
+}
+
 export async function getRestaurantMenu({
   restaurantId,
+  query,
   category,
   vegOnly,
   jainOnly,
@@ -159,6 +179,10 @@ export async function getRestaurantMenu({
   }
 
   const filter = { restaurantId };
+  if (query && query.trim()) {
+    const qRegex = new RegExp(escapeRegex(query.trim()), 'i');
+    filter.$or = [{ name: qRegex }, { category: qRegex }];
+  }
   if (category && category.trim() && category.toLowerCase() !== 'all') {
     filter.category = new RegExp(`^${escapeRegex(category.trim())}$`, 'i');
   }
@@ -177,24 +201,7 @@ export async function getRestaurantMenu({
 
   let dishes = await DishModel.findMany(filter, { sort: { category: 1, rating: -1 } });
 
-  const annotatedDishes = dishes.map((d) => {
-    if (!user) {
-      return { ...d, eligibleForUser: true, ineligibleReason: null };
-    }
-    const dietOk = isDishAllowedForDiet(d, user.diet);
-    const allergenCheck = isDishSafeForAllergens(d, user.allergens);
-    let ineligibleReason = null;
-    if (!dietOk) {
-      ineligibleReason = `Not compatible with "${user.diet}" diet (${d.vegType})`;
-    } else if (!allergenCheck.safe) {
-      ineligibleReason = allergenCheck.reason;
-    }
-    return {
-      ...d,
-      eligibleForUser: dietOk && allergenCheck.safe,
-      ineligibleReason,
-    };
-  });
+  const annotatedDishes = dishes.map((d) => annotateDishForUser(d, user));
 
   const visibleDishes =
     filterForUserProfile && user
@@ -250,4 +257,116 @@ export async function getTrendingDishes({ limit = 6, user = null } = {}) {
     : hydrated;
 
   return filtered.slice(0, limit);
+}
+
+/**
+ * Search dishes across restaurants with optional dietary, price, rating, and city filters.
+ */
+export async function searchDishes({
+  query,
+  cuisine,
+  veg,
+  jainFriendly,
+  maxPrice,
+  minRating,
+  maxDeliveryEta,
+  location,
+  onlyOpen,
+  user,
+  page,
+  limit,
+} = {}) {
+  const restFilter = {};
+  if (location && location.trim()) {
+    restFilter.city = new RegExp(`^${escapeRegex(location.trim())}$`, 'i');
+  }
+  if (cuisine && cuisine.trim() && cuisine.toLowerCase() !== 'all') {
+    restFilter.cuisine = new RegExp(`^${escapeRegex(cuisine.trim())}$`, 'i');
+  }
+  if (minRating !== undefined && minRating !== null) {
+    restFilter.rating = { $gte: Number(minRating) };
+  }
+  if (onlyOpen === true) {
+    restFilter.isOpen = true;
+  }
+
+  const hasRestaurantFilter =
+    Object.keys(restFilter).length > 0 ||
+    (maxDeliveryEta !== undefined && maxDeliveryEta !== null);
+
+  const candidateRestaurants = await RestaurantModel.findMany(restFilter);
+  const matchingRestaurants = candidateRestaurants
+    .map((r) => ({
+      id: r.id,
+      name: r.name,
+      cuisine: r.cuisine,
+      city: r.city,
+      rating: r.rating,
+      isOpen: r.isOpen,
+      deliveryEtaMinutes: estimateDeliveryEtaMinutes(r, user, 18),
+    }))
+    .filter((r) =>
+      maxDeliveryEta !== undefined && maxDeliveryEta !== null
+        ? r.deliveryEtaMinutes <= Number(maxDeliveryEta)
+        : true
+    );
+
+  if (matchingRestaurants.length === 0) {
+    return {
+      dishes: [],
+      total: 0,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : null,
+      hasMore: false,
+    };
+  }
+
+  const restaurantMap = new Map(matchingRestaurants.map((r) => [r.id, r]));
+
+  const dishFilter = {};
+  if (hasRestaurantFilter) {
+    dishFilter.restaurantId = { $in: Array.from(restaurantMap.keys()) };
+  }
+  if (query && query.trim()) {
+    const qRegex = new RegExp(escapeRegex(query.trim()), 'i');
+    dishFilter.$or = [{ name: qRegex }, { category: qRegex }];
+  }
+  if (veg === true) {
+    dishFilter.isVeg = true;
+  }
+  if (jainFriendly === true) {
+    dishFilter.isJainFriendly = true;
+  }
+  if (maxPrice !== undefined && maxPrice !== null) {
+    dishFilter.price = { $lte: Number(maxPrice) };
+  }
+
+  const pageNum = page ? Math.max(1, Number(page)) : 1;
+  const pageSize = limit ? Number(limit) : null;
+  const skip = pageSize ? (pageNum - 1) * pageSize : 0;
+
+  const findOptions = { sort: { rating: -1, price: 1, _id: 1 } };
+  if (skip > 0) findOptions.skip = skip;
+  if (pageSize) findOptions.limit = pageSize;
+
+  const [dishes, total] = pageSize
+    ? await Promise.all([
+        DishModel.findMany(dishFilter, findOptions),
+        DishModel.count(dishFilter),
+      ])
+    : [await DishModel.findMany(dishFilter, findOptions), null];
+
+  const mapped = dishes.map((d) => ({
+    ...annotateDishForUser(d, user),
+    restaurant: restaurantMap.get(d.restaurantId) || null,
+  }));
+
+  const resolvedTotal = total ?? mapped.length;
+  return {
+    dishes: mapped,
+    total: resolvedTotal,
+    page: pageNum,
+    limit: pageSize,
+    hasMore: Boolean(pageSize && skip + mapped.length < resolvedTotal),
+  };
 }

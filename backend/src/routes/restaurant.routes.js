@@ -6,6 +6,7 @@ import {
   getRestaurantById,
   getRestaurantMenu,
   getTrendingDishes,
+  searchDishes,
   searchRestaurants,
 } from '../services/restaurant.service.js';
 
@@ -45,7 +46,13 @@ const searchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(120).optional().default(120),
 });
 
+const dishSearchQuerySchema = searchQuerySchema.extend({
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(5000).optional(),
+});
+
 const menuQuerySchema = z.object({
+  query: z.string().optional(),
   category: z.string().optional(),
   vegOnly: z
     .enum(['true', 'false'])
@@ -79,6 +86,18 @@ router.get('/trending/dishes', optionalAuth, async (req, res, next) => {
   try {
     const dishes = await getTrendingDishes({ limit: 6, user: req.user || null });
     res.json({ dishes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/search/dishes', optionalAuth, validateQuery(dishSearchQuerySchema), async (req, res, next) => {
+  try {
+    const result = await searchDishes({
+      ...req.validatedQuery,
+      user: req.user || null,
+    });
+    res.json(result);
   } catch (err) {
     next(err);
   }

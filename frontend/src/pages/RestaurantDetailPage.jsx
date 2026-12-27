@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Clock, MapPin, ShieldAlert, Star } from 'lucide-react';
+import { ArrowLeft, Clock, MapPin, Search, ShieldAlert, Star, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DishCard } from '../components/DishCard.jsx';
@@ -16,6 +16,7 @@ export function RestaurantDetailPage() {
   const { addItem, openCart } = useCartStore();
   const addToast = useToastStore((s) => s.addToast);
 
+  const [dishQuery, setDishQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [vegOnly, setVegOnly] = useState(false);
   const [jainOnly, setJainOnly] = useState(false);
@@ -40,6 +41,15 @@ export function RestaurantDetailPage() {
   const restaurant = restaurantData?.restaurant;
   const categories = ['All', ...(menuData?.categories || [])];
   const items = menuData?.items || [];
+  const normalizedQuery = dishQuery.trim().toLowerCase();
+  const filteredItems = normalizedQuery
+    ? items.filter(
+        (dish) =>
+          dish.name?.toLowerCase().includes(normalizedQuery) ||
+          dish.category?.toLowerCase().includes(normalizedQuery) ||
+          dish.description?.toLowerCase().includes(normalizedQuery)
+      )
+    : items;
 
   const handleAddToCart = async (dish) => {
     if (!token) {
@@ -176,8 +186,40 @@ export function RestaurantDetailPage() {
         </div>
       )}
 
-      {/* Category & Diet Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Search & Category & Diet Tabs */}
+      <div className="neu-card rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#1C1917]">Menu</h2>
+            <p className="text-xs text-[#57534E]">
+              {filteredItems.length} {filteredItems.length === 1 ? 'dish' : 'dishes'} available
+            </p>
+          </div>
+
+          <div className="relative w-full sm:w-80">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
+            <input
+              type="text"
+              aria-label={`Search dishes in ${restaurant.name}`}
+              value={dishQuery}
+              onChange={(e) => setDishQuery(e.target.value)}
+              placeholder={`Search dishes in ${restaurant.name}...`}
+              className="w-full rounded-xl border border-[#E7D8C5] bg-white py-2.5 pl-10 pr-9 text-sm text-[#1C1917] outline-none focus:border-[#FF6B35]"
+            />
+            {dishQuery && (
+              <button
+                type="button"
+                aria-label="Clear dish search"
+                onClick={() => setDishQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#78716C] hover:text-[#1C1917]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {categories.map((cat) => (
             <button
@@ -232,18 +274,33 @@ export function RestaurantDetailPage() {
             Jain Only
           </button>
         </div>
+        </div>
       </div>
 
       {/* Menu Grid */}
       {mLoading ? (
         <MenuSkeleton count={6} />
-      ) : items.length === 0 ? (
-        <div className="neu-card rounded-3xl p-10 text-center text-sm text-[#57534E]">
-          No dishes match the selected category or dietary filters.
+      ) : filteredItems.length === 0 ? (
+        <div className="neu-card rounded-3xl p-10 text-center text-sm text-[#57534E] space-y-3">
+          <p>
+            {normalizedQuery
+              ? `No dishes matching "${dishQuery.trim()}" in this menu.`
+              : 'No dishes match the selected category or dietary filters.'}
+          </p>
+          {normalizedQuery && (
+            <button
+              type="button"
+              onClick={() => setDishQuery('')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E7D8C5] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#FF6B35]"
+            >
+              <X className="h-3.5 w-3.5" />
+              Clear search
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {items.map((dish) => (
+          {filteredItems.map((dish) => (
             <DishCard
               key={dish.id}
               dish={dish}

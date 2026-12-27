@@ -137,3 +137,18 @@ test('Chat validation accepts null, empty, or omitted conversationId', async () 
   assert.equal(parsedValid.success, true);
   assert.equal(parsedValid.data.conversationId, 'conv_123');
 });
+
+test('Dish search endpoint validates query parameters before database access', async () => {
+  const { server, baseUrl } = await listen(createApiApp());
+  try {
+    const res = await fetch(`${baseUrl}/api/restaurants/search/dishes?maxPrice=-5`);
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.error.code, 'VALIDATION_ERROR');
+
+    const badPage = await fetch(`${baseUrl}/api/restaurants/search/dishes?page=0`);
+    assert.equal(badPage.status, 400);
+  } finally {
+    server.close();
+  }
+});

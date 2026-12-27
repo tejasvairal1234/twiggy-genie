@@ -159,3 +159,23 @@ html.dark::-webkit-scrollbar-track {
 html.dark::-webkit-scrollbar-thumb {
   background: #283242;
 }
+
+select option {
+  background-color: #FFFFFF;
+  color: #1C1917;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark select,
+html.dark select option {
+  background-color: #171D27 !important;
+  color: #F8FAFC !important;
+}
+
+.dish-card-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 168px;
+}

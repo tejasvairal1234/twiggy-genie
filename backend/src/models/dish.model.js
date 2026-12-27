@@ -32,6 +32,7 @@ export const DishModel = {
     const col = await getCollection(DISH_COLLECTION);
     const cursor = col.find(filter);
     if (options.sort) cursor.sort(options.sort);
+    if (options.skip) cursor.skip(options.skip);
     if (options.limit) cursor.limit(options.limit);
     return serializeDocs(await cursor.toArray());
   },
@@ -71,9 +72,9 @@ export const DishModel = {
     await col.bulkWrite(ops, { ordered: false });
   },
 
-  async count() {
+  async count(filter = {}) {
     const col = await getCollection(DISH_COLLECTION);
-    return col.countDocuments();
+    return col.countDocuments(filter);
   },
 
   async delete(id) {

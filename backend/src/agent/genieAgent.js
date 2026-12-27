@@ -108,6 +108,7 @@ export async function runGenieTurn({
   const adapter = createProviderAdapter(providerOverride);
   const toolTraces = [];
   const recommendedDishes = [];
+  let searchedRestaurants = [];
   let latestCartPreview = null;
   let placedOrder = null;
 
@@ -171,6 +172,13 @@ export async function runGenieTurn({
       onEvent('tool_result', trace);
 
       if (!res.isError && res.data) {
+        if (toolName === 'search_restaurants' && Array.isArray(res.data.restaurants)) {
+          searchedRestaurants = res.data.restaurants.slice(0, 6);
+          if (searchedRestaurants.length > 0) {
+            onEvent('restaurants', { items: searchedRestaurants });
+          }
+        }
+
         if (toolName === 'get_menu' && Array.isArray(res.data.items)) {
           const eligible = res.data.items.filter((i) => i.eligible_for_user).slice(0, 4);
           for (const item of eligible) {
@@ -252,6 +260,7 @@ export async function runGenieTurn({
       role: 'assistant',
       content: assistantText,
       toolTraces,
+      restaurants: searchedRestaurants,
       recommendations: recommendedDishes.slice(0, 6),
       preview: latestCartPreview,
       order: placedOrder,
@@ -269,6 +278,7 @@ export async function runGenieTurn({
       conversationId: conversation.id,
       reply: assistantText,
       toolTraces,
+      restaurants: searchedRestaurants,
       recommendations: recommendedDishes.slice(0, 6),
       preview: latestCartPreview,
       order: placedOrder,
